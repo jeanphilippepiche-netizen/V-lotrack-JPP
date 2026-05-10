@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VéloTrack</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;600;700;900&family=JetBrains+Mono:wght@300;400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0c0f;
+    --panel: #111418;
+    --border: #1e2530;
+    --accent: #e8ff47;
+    --accent2: #47c8ff;
+    --danger: #ff4757;
+    --text: #d0d8e8;
+    --muted: #4a5568;
+    --green: #47ffaa;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Barlow Condensed',sans-serif; min-height:100vh; overflow-x:hidden; }
+  body::before { content:''; position:fixed; inset:0; background-image:linear-gradient(rgba(232,255,71,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(232,255,71,.03) 1px,transparent 1px); background-size:40px 40px; pointer-events:none; z-index:0; }
+  .app { position:relative; z-index:1; max-width:960px; margin:0 auto; padding:20px; }
+
+  header { display:flex; align-items:center; justify-content:space-between; padding:20px 0 24px; border-bottom:1px solid var(--border); margin-bottom:22px; }
+  .logo-main { font-size:2.6rem; font-weight:900; letter-spacing:-1px; color:#fff; text-transform:uppercase; }
+  .logo-accent { color:var(--accent); }
+  .logo-sub { font-family:'JetBrains Mono',monospace; font-size:.6rem; color:var(--muted); letter-spacing:3px; text-transform:uppercase; }
+  .header-status { font-family:'JetBrains Mono',monospace; font-size:.7rem; color:var(--muted); text-align:right; line-height:1.8; }
+  .status-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--muted); margin-right:6px; transition:background .3s; }
+  .status-dot.active { background:var(--green); box-shadow:0 0 8px var(--green); animation:pulse 1.5s infinite; }
+  .status-dot.paused { background:var(--accent); }
+  @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.4} }
+
+  .live-bar { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:14px; }
+  .metric-card { background:var(--panel); border:1px solid var(--border); padding:15px 13px 11px; position:relative; overflow:hidden; }
+  .metric-card::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; background:var(--accent); opacity:0; transition:opacity .3s; }
+  .metric-card.active-card::before { opacity:1; }
+  .metric-label { font-family:'JetBrains Mono',monospace; font-size:.57rem; color:var(--muted); text-transform:uppercase; letter-spacing:2px; margin-bottom:5px; }
+  .metric-value { font-size:2.1rem; font-weight:900; color:#fff; line-height:1; letter-spacing:-1px; }
+  .metric-unit { font-size:.83rem; font-weight:400; color:var(--muted); margin-left:2px; }
+  .metric-sub { font-family:'JetBrains Mono',monospace; font-size:.57rem; color:var(--muted); margin-top:4px; }
+  .metric-card.hl1 .metric-value { color:var(--accent); }
+  .metric-card.hl2 .metric-value { color:var(--accent2); }
+  .metric-card.hl3 .metric-value { color:var(--green); }
+
+  .ride-name-bar { display:flex; gap:10px; margin-bottom:12px; }
+  .ride-input { background:var(--panel); border:1px solid var(--border); color:var(--text); font-family:'Barlow Condensed',sans-serif; font-size:1rem; font-weight:600; letter-spacing:1px; padding:11px 14px; flex:1; outline:none; transition:border-color .2s; }
+  .ride-input::placeholder { color:var(--muted); }
+  .ride-input:focus { border-color:var(--accent); }
+
+  .controls { display:flex; gap:10px; margin-bottom:15px; }
+  .btn { font-family:'Barlow Condensed',sans-serif; font-size:.95rem; font-weight:700; letter-spacing:2px; text-transform:uppercase; padding:13px 22px; border:none; cursor:pointer; transition:all .15s; }
+  .btn-start { background:var(--accent); color:#000; flex:1; }
+  .btn-start:hover { background:#f5ff70; transform:translateY(-1px); }
+  .btn-pause { background:transparent; border:1px solid var(--accent); color:var(--accent); }
+  .btn-pause:hover { background:rgba(232,255,71,.08); }
+  .btn-stop { background:transparent; border:1px solid var(--danger); color:var(--danger); }
+  .btn-stop:hover { background:rgba(255,71,87,.08); }
+  .btn:disabled { opacity:.3; cursor:not-allowed; transform:none!important; }
+
+  .gps-error { background:rgba(255,71,87,.08); border:1px solid rgba(255,71,87,.3); color:var(--danger); padding:11px 14px; font-family:'JetBrains Mono',monospace; font-size:.68rem; letter-spacing:1px; margin-bottom:13px; display:none; }
+
+  .tabs { display:flex; border-bottom:1px solid var(--border); margin-bottom:15px; }
+  .tab { font-family:'Barlow Condensed',sans-serif; font-size:.8rem; font-weight:700; letter-spacing:2px; text-transform:uppercase; padding:9px 17px; background:none; border:none; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; transition:all .2s; }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .tab:hover:not(.active) { color:var(--text); }
+  .tab-panel { display:none; }
+  .tab-panel.active { display:block; }
+
+  /* Map */
+  .map-wrap { position:relative; border:1px solid var(--border); overflow:hidden; }
+  #liveMap { width:100%; height:340px; background:#0d1117; }
+  .leaflet-tile-pane { filter:brightness(.85) saturate(.7) hue-rotate(180deg) invert(1); }
+  .leaflet-container { background:#0d1117; }
+  .leaflet-control-zoom a { background:#111418!important; color:var(--accent)!important; border-color:var(--border)!important; }
+  .leaflet-control-attribution { background:rgba(10,12,15,.8)!important; color:var(--muted)!important; font-size:.54rem!important; }
+  .map-overlay { position:absolute; top:12px; left:12px; z-index:500; background:rgba(10,12,15,.88); border:1px solid var(--border); padding:7px 12px; font-family:'JetBrains Mono',monospace; font-size:.6rem; color:var(--muted); letter-spacing:1px; backdrop-filter:blur(4px); }
+  .map-overlay strong { color:var(--accent2); font-size:.78rem; display:block; margin-top:2px; }
+
+  /* Graphs */
+  .graph-section { background:var(--panel); border:1px solid var(--border); padding:14px; }
+  .section-title { font-family:'JetBrains Mono',monospace; font-size:.62rem; color:var(--muted); text-transform:uppercase; letter-spacing:3px; margin-bottom:10px; display:flex; justify-content:space-between; }
+  .section-title span { color:var(--accent2); }
+  canvas { width:100%!important; height:72px!important; display:block; }
+
+  /* History */
+  .history-section { background:var(--panel); border:1px solid var(--border); padding:18px; }
+  .history-empty { text-align:center; padding:40px; color:var(--muted); font-family:'JetBrains Mono',monospace; font-size:.72rem; letter-spacing:2px; }
+  .ride-entry { border-bottom:1px solid var(--border); padding:14px 0; animation:fadeIn .4s ease; }
+  .ride-entry:last-child { border-bottom:none; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)} }
+  .ride-entry-top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; }
+  .ride-name { font-size:1.2rem; font-weight:700; color:#fff; }
+  .ride-date { font-family:'JetBrains Mono',monospace; font-size:.56rem; color:var(--muted); letter-spacing:2px; text-transform:uppercase; margin-top:2px; }
+  .ride-actions { display:flex; gap:6px; flex-shrink:0; }
+  .ride-btn { background:none; border:1px solid var(--border); color:var(--muted); font-size:.68rem; padding:5px 9px; cursor:pointer; font-family:'JetBrains Mono',monospace; transition:all .2s; white-space:nowrap; }
+  .ride-btn:hover { border-color:var(--accent2); color:var(--accent2); }
+  .ride-btn.del:hover { border-color:var(--danger); color:var(--danger); }
+  .ride-stats { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:10px; }
+  .ride-stat { display:flex; flex-direction:column; gap:1px; }
+  .ride-stat-val { font-size:1rem; font-weight:600; color:var(--accent); }
+  .ride-stat-lbl { font-family:'JetBrains Mono',monospace; font-size:.5rem; color:var(--muted); text-transform:uppercase; letter-spacing:2px; }
+
+  /* Mini map */
+  .mini-map-wrap { display:none; border:1px solid var(--border); overflow:hidden; margin-top:8px; }
+  .mini-map-el { width:100%; height:230px; }
+  .mini-map-el .leaflet-tile-pane { filter:brightness(.85) saturate(.7) hue-rotate(180deg) invert(1); }
+
+  /* Export/Import bar */
+  .backup-bar { display:flex; gap:8px; align-items:center; margin-bottom:14px; padding:12px 14px; background:var(--panel); border:1px solid var(--border); }
+  .backup-label { font-family:'JetBrains Mono',monospace; font-size:.6rem; color:var(--muted); text-transform:uppercase; letter-spacing:2px; flex:1; }
+  .btn-backup { font-family:'Barlow Condensed',sans-serif; font-size:.82rem; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; padding:9px 16px; border:none; cursor:pointer; transition:all .15s; white-space:nowrap; }
+  .btn-export { background:transparent; border:1px solid var(--accent2); color:var(--accent2); }
+  .btn-export:hover { background:rgba(71,200,255,.08); }
+  .btn-import { background:transparent; border:1px solid var(--green); color:var(--green); }
+  .btn-import:hover { background:rgba(71,255,170,.08); }
+  .backup-count { font-family:'JetBrains Mono',monospace; font-size:.62rem; color:var(--muted); white-space:nowrap; }
+
+  /* Toast */
+  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(80px); background:var(--panel); border:1px solid var(--border); color:var(--text); font-family:'JetBrains Mono',monospace; font-size:.72rem; letter-spacing:1px; padding:12px 20px; z-index:9999; transition:transform .3s ease; pointer-events:none; }
+  .toast.show { transform:translateX(-50%) translateY(0); }
+  .toast.ok { border-color:var(--green); color:var(--green); }
+  .toast.err { border-color:var(--danger); color:var(--danger); }
+
+  @media(max-width:600px) {
+    .live-bar { grid-template-columns:repeat(2,1fr); }
+    .metric-value { font-size:1.65rem; }
+    .logo-main { font-size:2rem; }
+    #liveMap { height:250px; }
+    .backup-bar { flex-wrap:wrap; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div>
+      <div class="logo-main">Vélo<span class="logo-accent">Track</span></div>
+      <div class="logo-sub">GPS · Carte · Historique</div>
+    </div>
+    <div class="header-status">
+      <div><span class="status-dot" id="statusDot"></span><span id="statusText">EN ATTENTE</span></div>
+      <div id="timerDisplay" style="font-size:1.1rem;color:#fff;margin-top:2px;">00:00:00</div>
+    </div>
+  </header>
+
+  <div class="gps-error" id="gpsError">⚠ GPS non disponible — vérifiez les permissions de localisation dans votre navigateur</div>
+
+  <div class="ride-name-bar">
+    <input class="ride-input" id="rideName" type="text" placeholder="Nom du parcours (ex: Tour du Mont-Royal)">
+  </div>
+
+  <div class="live-bar">
+    <div class="metric-card hl1 active-card">
+      <div class="metric-label">Vitesse</div>
+      <div class="metric-value" id="speedVal">0.0<span class="metric-unit">km/h</span></div>
+      <div class="metric-sub" id="maxSpeedVal">max: —</div>
+    </div>
+    <div class="metric-card hl2">
+      <div class="metric-label">Distance</div>
+      <div class="metric-value" id="distVal">0.00<span class="metric-unit">km</span></div>
+      <div class="metric-sub" id="avgSpeedVal">moy: —</div>
+    </div>
+    <div class="metric-card hl3">
+      <div class="metric-label">Altitude</div>
+      <div class="metric-value" id="altVal">—<span class="metric-unit">m</span></div>
+      <div class="metric-sub" id="elevGainVal">dénivelé+: —</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Durée</div>
+      <div class="metric-value" id="durationVal" style="font-size:1.45rem">00:00</div>
+      <div class="metric-sub" id="elevLossVal">dénivelé−: —</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn btn-start" id="btnStart" onclick="startRide()">▶ DÉMARRER</button>
+    <button class="btn btn-pause" id="btnPause" onclick="pauseRide()" disabled>⏸ PAUSE</button>
+    <button class="btn btn-stop"  id="btnStop"  onclick="stopRide()"  disabled>■ TERMINER</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab(0)">🗺 CARTE LIVE</button>
+    <button class="tab" onclick="switchTab(1)">ALTITUDE</button>
+    <button class="tab" onclick="switchTab(2)">VITESSE</button>
+    <button class="tab" onclick="switchTab(3)">HISTORIQUE</button>
+  </div>
+
+  <div class="tab-panel active" id="tp0">
+    <div class="map-wrap">
+      <div id="liveMap"></div>
+      <div class="map-overlay">
+        Position GPS
+        <strong id="coordDisplay">— en attente —</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tp1">
+    <div class="graph-section">
+      <div class="section-title">Profil d'altitude <span id="altRange">—</span></div>
+      <canvas id="altitudeGraph" width="800" height="72"></canvas>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tp2">
+    <div class="graph-section">
+      <div class="section-title">Profil de vitesse <span id="speedRange">—</span></div>
+      <canvas id="speedGraph" width="800" height="72"></canvas>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tp3">
+    <div class="backup-bar">
+      <span class="backup-label">Sauvegarde</span>
+      <span class="backup-count" id="backupCount"></span>
+      <button class="btn-backup btn-export" onclick="exportData()">⬇ Exporter JSON</button>
+      <button class="btn-backup btn-import" onclick="document.getElementById('importFile').click()">⬆ Importer JSON</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)">
+    </div>
+    <div class="history-section">
+      <div class="section-title">Parcours enregistrés</div>
+      <div id="historyList"><div class="history-empty">— aucun parcours enregistré —</div></div>
+    </div>
+  </div>
+
+</div>
+<div class="toast" id="toast"></div>
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let tracking=false, paused=false;
+let watchId=null, timerInterval=null;
+let startTime=null, pauseOffset=0, pauseStart=null;
+let positions=[], altitudeData=[], speedData=[];
+let totalDistance=0, maxSpeed=0, elevGain=0, elevLoss=0, lastAlt=null;
+let history=JSON.parse(localStorage.getItem('velotrack_v2')||'[]');
+
+// ─── Live Leaflet map ─────────────────────────────────────────────────────────
+let liveMap=null, liveLine=null, liveMarker=null, startMarker=null;
+let liveCoords=[];
+
+function initLiveMap() {
+  if (liveMap) return;
+  liveMap = L.map('liveMap',{zoomControl:true}).setView([45.5017,-73.5673],14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution:'© OpenStreetMap contributors', maxZoom:19
+  }).addTo(liveMap);
+  liveLine = L.polyline([],{color:'#e8ff47',weight:5,opacity:.92,lineJoin:'round'}).addTo(liveMap);
+}
+
+function mkIcon(color, size=16, glow=true) {
+  return L.divIcon({
+    className:'',
+    html:`<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:3px solid #fff;${glow?`box-shadow:0 0 10px ${color};`:''}"></div>`,
+    iconSize:[size,size], iconAnchor:[size/2,size/2]
+  });
+}
+
+function updateLiveMap(lat,lng) {
+  liveCoords.push([lat,lng]);
+  liveLine.setLatLngs(liveCoords);
+  if (!liveMarker) {
+    startMarker = L.marker([lat,lng],{icon:mkIcon('#e8ff47',13)}).addTo(liveMap)
+      .bindTooltip('Départ',{permanent:false,direction:'top'});
+    liveMarker = L.marker([lat,lng],{icon:mkIcon('#47ffaa',16)}).addTo(liveMap);
+  } else {
+    liveMarker.setLatLng([lat,lng]);
+  }
+  liveMap.panTo([lat,lng],{animate:true,duration:.5});
+  document.getElementById('coordDisplay').textContent=`${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+}
+
+function resetLiveMap() {
+  liveCoords=[];
+  if(liveLine) liveLine.setLatLngs([]);
+  if(liveMarker){liveMap.removeLayer(liveMarker);liveMarker=null;}
+  if(startMarker){liveMap.removeLayer(startMarker);startMarker=null;}
+  document.getElementById('coordDisplay').textContent='— en attente —';
+}
+
+// ─── Mini maps (history) ──────────────────────────────────────────────────────
+const miniMaps={};
+
+function toggleMiniMap(id) {
+  const wrap=document.getElementById('mm-wrap-'+id);
+  if(!wrap) return;
+  if(wrap.style.display==='block'){wrap.style.display='none'; return;}
+  wrap.style.display='block';
+  if(miniMaps[id]){setTimeout(()=>miniMaps[id].invalidateSize(),50); return;}
+
+  const ride=history.find(r=>r.id===id);
+  if(!ride||!ride.coords||ride.coords.length<2){
+    wrap.innerHTML='<div style="padding:20px;text-align:center;color:var(--muted);font-family:JetBrains Mono,monospace;font-size:.68rem;">Données GPS insuffisantes pour afficher la carte</div>';
+    return;
+  }
+
+  const el=document.getElementById('mm-'+id);
+  const m=L.map(el,{zoomControl:false,attributionControl:false,dragging:true,scrollWheelZoom:false});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(m);
+
+  // Apply dark filter via CSS class
+  el.classList.add('mini-map-el');
+
+  const line=L.polyline(ride.coords,{color:'#e8ff47',weight:4,opacity:.95}).addTo(m);
+  m.fitBounds(line.getBounds(),{padding:[24,24]});
+
+  L.marker(ride.coords[0],{icon:mkIcon('#e8ff47',12,true)}).addTo(m).bindTooltip('Départ',{direction:'top'});
+  L.marker(ride.coords[ride.coords.length-1],{icon:mkIcon('#ff4757',12,true)}).addTo(m).bindTooltip('Arrivée',{direction:'top'});
+
+  miniMaps[id]=m;
+  setTimeout(()=>m.invalidateSize(),120);
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function haversine(la1,lo1,la2,lo2){
+  const R=6371000,dLa=(la2-la1)*Math.PI/180,dLo=(lo2-lo1)*Math.PI/180;
+  const a=Math.sin(dLa/2)**2+Math.cos(la1*Math.PI/180)*Math.cos(la2*Math.PI/180)*Math.sin(dLo/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function fmt(s){
+  const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sc=Math.floor(s%60);
+  return h>0?`${pad(h)}:${pad(m)}:${pad(sc)}`:`${pad(m)}:${pad(sc)}`;
+}
+function pad(n){return String(n).padStart(2,'0');}
+function elapsed(){if(!startTime)return 0;const now=paused?pauseStart:Date.now();return(now-startTime-pauseOffset)/1000;}
+function nowStr(){return new Date().toLocaleDateString('fr-CA',{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+function downsample(arr,max){if(arr.length<=max)return arr;const s=arr.length/max;return Array.from({length:max},(_,i)=>arr[Math.floor(i*s)]);}
+
+// ─── GPS ──────────────────────────────────────────────────────────────────────
+function onPos(pos){
+  if(!tracking||paused) return;
+  const {latitude:lat,longitude:lng,altitude:alt,speed}=pos.coords;
+  if(positions.length>0){
+    const p=positions[positions.length-1];
+    const d=haversine(p.lat,p.lng,lat,lng);
+    if(d>1) totalDistance+=d;
+  }
+  if(alt!==null){
+    if(lastAlt!==null){const d=alt-lastAlt;if(d>.5)elevGain+=d;else if(d<-.5)elevLoss+=Math.abs(d);}
+    lastAlt=alt; altitudeData.push(alt);
+  }
+  const spd=speed!==null?speed*3.6:0;
+  if(spd>maxSpeed)maxSpeed=spd;
+  speedData.push(spd);
+  positions.push({lat,lng,alt,speed:spd,ts:Date.now()});
+  updateLiveMap(lat,lng);
+  updateUI(spd,alt);
+  drawAlt(); drawSpd();
+}
+function onErr(){document.getElementById('gpsError').style.display='block';}
+
+// ─── UI ───────────────────────────────────────────────────────────────────────
+function updateUI(spd,alt){
+  const dist=totalDistance/1000,secs=elapsed(),avg=secs>0?dist/(secs/3600):0;
+  document.getElementById('speedVal').innerHTML=`${spd.toFixed(1)}<span class="metric-unit">km/h</span>`;
+  document.getElementById('maxSpeedVal').textContent=`max: ${maxSpeed.toFixed(1)} km/h`;
+  document.getElementById('distVal').innerHTML=`${dist.toFixed(2)}<span class="metric-unit">km</span>`;
+  document.getElementById('avgSpeedVal').textContent=`moy: ${avg.toFixed(1)} km/h`;
+  document.getElementById('durationVal').textContent=fmt(secs);
+  if(alt!==null){
+    document.getElementById('altVal').innerHTML=`${Math.round(alt)}<span class="metric-unit">m</span>`;
+    document.getElementById('elevGainVal').textContent=`dénivelé+: ${Math.round(elevGain)} m`;
+    document.getElementById('elevLossVal').textContent=`dénivelé−: ${Math.round(elevLoss)} m`;
+  }
+}
+function tickTimer(){const s=elapsed();document.getElementById('timerDisplay').textContent=fmt(s);document.getElementById('durationVal').textContent=fmt(s);}
+
+// ─── Graphs ───────────────────────────────────────────────────────────────────
+function drawGraph(id,data,color){
+  const c=document.getElementById(id);if(!c)return;
+  const ctx=c.getContext('2d');
+  const W=c.offsetWidth*(window.devicePixelRatio||1)||800,H=72*(window.devicePixelRatio||1);
+  c.width=W;c.height=H;ctx.clearRect(0,0,W,H);
+  if(data.length<2){ctx.fillStyle='#1e2530';ctx.fillRect(0,0,W,H);return;}
+  const mn=Math.min(...data),mx=Math.max(...data),rng=mx-mn||1;
+  const pts=data.map((v,i)=>({x:(i/(data.length-1))*W,y:H-((v-mn)/rng)*(H*.85)-H*.05}));
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,color+'55');g.addColorStop(1,color+'08');
+  ctx.beginPath();ctx.moveTo(pts[0].x,H);pts.forEach(p=>ctx.lineTo(p.x,p.y));ctx.lineTo(pts[pts.length-1].x,H);ctx.closePath();ctx.fillStyle=g;ctx.fill();
+  ctx.beginPath();pts.forEach((p,i)=>i===0?ctx.moveTo(p.x,p.y):ctx.lineTo(p.x,p.y));ctx.strokeStyle=color;ctx.lineWidth=2*(window.devicePixelRatio||1);ctx.lineJoin='round';ctx.stroke();
+  const l=pts[pts.length-1];ctx.beginPath();ctx.arc(l.x,l.y,4*(window.devicePixelRatio||1),0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
+}
+function drawAlt(){
+  drawGraph('altitudeGraph',altitudeData,'#47c8ff');
+  if(altitudeData.length>1)document.getElementById('altRange').textContent=`${Math.round(Math.min(...altitudeData))} m → ${Math.round(Math.max(...altitudeData))} m`;
+}
+function drawSpd(){
+  drawGraph('speedGraph',speedData,'#e8ff47');
+  if(speedData.length>1)document.getElementById('speedRange').textContent=`max: ${Math.max(...speedData).toFixed(1)} km/h`;
+}
+
+// ─── Controls ─────────────────────────────────────────────────────────────────
+function startRide(){
+  if(!navigator.geolocation){document.getElementById('gpsError').style.display='block';return;}
+  document.getElementById('gpsError').style.display='none';
+  tracking=true;paused=false;startTime=Date.now();pauseOffset=0;
+  positions=[];altitudeData=[];speedData=[];totalDistance=0;maxSpeed=0;elevGain=0;elevLoss=0;lastAlt=null;
+  initLiveMap();resetLiveMap();switchTab(0);
+  set('btnStart',true);set('btnPause',false);set('btnStop',false);
+  document.getElementById('rideName').disabled=true;
+  dot('active','EN ROUTE');
+  watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:1000,timeout:10000});
+  timerInterval=setInterval(tickTimer,1000);
+}
+
+function pauseRide(){
+  if(!tracking)return;
+  if(!paused){
+    paused=true;pauseStart=Date.now();
+    document.getElementById('btnPause').textContent='▶ REPRENDRE';
+    dot('paused','EN PAUSE');
+  } else {
+    pauseOffset+=Date.now()-pauseStart;pauseStart=null;paused=false;
+    document.getElementById('btnPause').textContent='⏸ PAUSE';
+    dot('active','EN ROUTE');
+  }
+}
+
+function stopRide(){
+  if(!tracking)return;
+  tracking=false;clearInterval(timerInterval);navigator.geolocation.clearWatch(watchId);
+  const secs=elapsed(),dist=totalDistance/1000,avg=secs>0?dist/(secs/3600):0;
+  const name=document.getElementById('rideName').value.trim()||`Parcours du ${nowStr()}`;
+  const coords=downsample(positions.map(p=>[p.lat,p.lng]),300);
+  history.unshift({id:Date.now(),name,date:nowStr(),duration:fmt(secs),distance:dist.toFixed(2),
+    maxSpeed:maxSpeed.toFixed(1),avgSpeed:avg.toFixed(1),elevGain:Math.round(elevGain),
+    elevLoss:Math.round(elevLoss),points:positions.length,coords});
+  localStorage.setItem('velotrack_v2',JSON.stringify(history));
+  renderHistory();
+  set('btnStart',false);set('btnPause',true);set('btnStop',true);
+  document.getElementById('btnPause').textContent='⏸ PAUSE';
+  document.getElementById('rideName').disabled=false;
+  document.getElementById('rideName').value='';
+  dot('','EN ATTENTE');
+  document.getElementById('timerDisplay').textContent='00:00:00';
+  switchTab(3);
+}
+
+function set(id,dis){document.getElementById(id).disabled=dis;}
+function dot(cls,txt){document.getElementById('statusDot').className='status-dot'+(cls?' '+cls:'');document.getElementById('statusText').textContent=txt;}
+
+// ─── History ──────────────────────────────────────────────────────────────────
+function renderHistory(){
+  const el=document.getElementById('historyList');
+  // Update backup count
+  const bc=document.getElementById('backupCount');
+  if(bc) bc.textContent=`${history.length} parcours · ${(JSON.stringify(history).length/1024).toFixed(0)} KB`;
+  if(!history.length){el.innerHTML='<div class="history-empty">— aucun parcours enregistré —</div>';return;}
+  el.innerHTML=history.map(r=>`
+    <div class="ride-entry">
+      <div class="ride-entry-top">
+        <div>
+          <div class="ride-name">${r.name}</div>
+          <div class="ride-date">${r.date} · ${r.points||0} pts GPS</div>
+        </div>
+        <div class="ride-actions">
+          <button class="ride-btn" onclick="toggleMiniMap(${r.id})">🗺 Carte</button>
+          <button class="ride-btn del" onclick="deleteRide(${r.id})">✕</button>
+        </div>
+      </div>
+      <div class="ride-stats">
+        <div class="ride-stat"><span class="ride-stat-val">${r.distance} km</span><span class="ride-stat-lbl">distance</span></div>
+        <div class="ride-stat"><span class="ride-stat-val">${r.duration}</span><span class="ride-stat-lbl">durée</span></div>
+        <div class="ride-stat"><span class="ride-stat-val">${r.avgSpeed} km/h</span><span class="ride-stat-lbl">moy.</span></div>
+        <div class="ride-stat"><span class="ride-stat-val">${r.maxSpeed} km/h</span><span class="ride-stat-lbl">max</span></div>
+        <div class="ride-stat"><span class="ride-stat-val" style="color:var(--green)">+${r.elevGain} m</span><span class="ride-stat-lbl">dénivelé+</span></div>
+        <div class="ride-stat"><span class="ride-stat-val" style="color:var(--danger)">−${r.elevLoss} m</span><span class="ride-stat-lbl">dénivelé−</span></div>
+      </div>
+      <div class="mini-map-wrap" id="mm-wrap-${r.id}">
+        <div id="mm-${r.id}" style="width:100%;height:230px;background:#0d1117;"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function deleteRide(id){
+  if(miniMaps[id]){miniMaps[id].remove();delete miniMaps[id];}
+  history=history.filter(r=>r.id!==id);
+  localStorage.setItem('velotrack_v2',JSON.stringify(history));
+  renderHistory();
+}
+
+// ─── Tabs ─────────────────────────────────────────────────────────────────────
+function switchTab(i){
+  document.querySelectorAll('.tab-panel').forEach((p,j)=>p.classList.toggle('active',i===j));
+  document.querySelectorAll('.tab').forEach((t,j)=>t.classList.toggle('active',i===j));
+  if(i===0&&liveMap) setTimeout(()=>liveMap.invalidateSize(),80);
+}
+
+// ─── Export / Import ──────────────────────────────────────────────────────────
+function exportData(){
+  if(!history.length){showToast('Aucun parcours à exporter','err');return;}
+  const blob=new Blob([JSON.stringify({version:2,exported:new Date().toISOString(),rides:history},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  const dateStr=new Date().toISOString().slice(0,10);
+  a.href=url; a.download=`velotrack-${dateStr}.json`; a.click();
+  URL.revokeObjectURL(url);
+  showToast(`✓ ${history.length} parcours exportés`,'ok');
+}
+
+function importData(e){
+  const file=e.target.files[0]; if(!file)return;
+  const reader=new FileReader();
+  reader.onload=ev=>{
+    try{
+      const data=JSON.parse(ev.target.result);
+      const incoming=data.rides||data; // support both formats
+      if(!Array.isArray(incoming)) throw new Error('Format invalide');
+      // Merge: add rides not already present (by id)
+      const existingIds=new Set(history.map(r=>r.id));
+      const newRides=incoming.filter(r=>!existingIds.has(r.id));
+      history=[...history,...newRides].sort((a,b)=>b.id-a.id);
+      localStorage.setItem('velotrack_v2',JSON.stringify(history));
+      renderHistory();
+      showToast(`✓ ${newRides.length} nouveau(x) parcours importés`,'ok');
+    }catch(err){
+      showToast('Fichier JSON invalide','err');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value=''; // reset so same file can be re-imported
+}
+
+// ─── Toast ────────────────────────────────────────────────────────────────────
+let toastTimer=null;
+function showToast(msg,type='ok'){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className=`toast ${type} show`;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),3000);
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+initLiveMap();
+renderHistory();
+drawAlt();
+drawSpd();
+
+// Demande la permission GPS dès l ouverture de l app
+(function requestGPSOnLoad(){
+  if(!navigator.geolocation){document.getElementById('gpsError').style.display='block';return;}
+  navigator.geolocation.getCurrentPosition(
+    function(pos){
+      var lat=pos.coords.latitude, lng=pos.coords.longitude;
+      if(liveMap) liveMap.setView([lat,lng],15);
+      document.getElementById('coordDisplay').textContent=lat.toFixed(5)+', '+lng.toFixed(5);
+      document.getElementById('statusDot').style.background='#47c8ff';
+      document.getElementById('statusText').textContent='GPS PRET';
+    },
+    function(){document.getElementById('gpsError').style.display='block';},
+    {enableHighAccuracy:true,timeout:12000,maximumAge:0}
+  );
+})();
+
+</script>
+</body>
+</html>
